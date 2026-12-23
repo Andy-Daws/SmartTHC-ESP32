@@ -1,6 +1,6 @@
 # SmartTHC on an ESP32-S3 DevKit
 
-This fork (branch `Version_1`) ports SmartTHC from the Arduino Uno R4 Minima to an **ESP32-S3 development board with a u.FL antenna socket**. It is for a FluidNC plasma table with the FluidDial pendant. The firmware port has not started yet; this page is the hardware plan it will follow.
+This fork (branch `Version_1`) ports SmartTHC from the Arduino Uno R4 Minima to an **ESP32-S3 development board with a u.FL antenna socket**. It is for a FluidNC plasma table with the FluidDial pendant. The port is under way: the S3 build compiles and runs standalone (see [Port status](#port-status)). The pendant link is not written yet.
 
 ## The build
 
@@ -60,16 +60,48 @@ Relays: HIGH (idle, and during boot) = relays off, FluidNC drives Z. LOW = the T
 - **Everything is 3.3 V.** FluidNC's step lines and outputs already are. A Z driver with 5 V opto inputs may need a buffer. Contacts (enable, arc OK) go between the GPIO and GND.
 - **Arc voltage.** Never wire raw arc voltage to the board. Use the cutter's divided output (or an isolated voltage module), divide again so the pin stays under about 2.5 V at the highest arc voltage (the S3's ADC is most linear below that), add an RC filter and a clamp to 3.3 V, and set the divider ratio in the firmware. The Uno build's divider assumes a 5 V ADC, so the ratio changes.
 
-## Firmware changes the port needs
+## Building and flashing
 
-Found when reviewing v2.8.0 for the port:
+```sh
+pio run -e esp32s3                    # metric (default)
+pio run -e esp32s3_imperial           # IPM
+pio run -e esp32s3 -t upload          # flash over the UART USB socket
+pio device monitor                    # 115200 baud
+```
 
-- Pin map in `src/Config.h` (above), and drop the LCD and encoder code.
-- ADC: 12 bits, read on ADC1 with calibration (`analogReadMilliVolts`), instead of `analogReadResolution(14)`. Re-tune the PID afterwards.
-- Watchdog: the ESP-IDF task watchdog instead of the Uno R4 WDT.
-- Settings storage: NVS (Preferences) instead of the R4's EEPROM emulation.
-- Timing: `SpeedMonitor` uses `DWT->CYCCNT`, which the S3 does not have (its `micros()` fallback works).
-- Z stepping: AccelStepper `runSpeed()` polling up to 5000 steps/s; consider FastAccelStepper (hardware timers) and re-tune.
-- Cores: control loop and step output on core 1, ESP-NOW on core 0.
-- ESP-NOW: send status reports to the pendant and accept settings from it (the message format is still to be defined). The pendant side is the THC screens in [FluidDial](https://github.com/Andy-Daws/FluidDial) (`src/THC.h`).
+Set `DEFAULT_VOLTAGEDIVIDER` in `platformio.ini` (`[esp32s3_common]`) to your total ratio from arc volts to volts at GPIO1 before the first arc. The placeholder is 100.
+
+## Serial commands
+
+The upstream commands (`STATUS`, `DEBUG`, `RESET_EEPROM`, `HELP`) work as before; `LCD_RESET` is Uno only. This fork adds two, so settings can be changed without the pendant:
+
+| Command | Description |
+|---|---|
+| `PARAMS` | List the seven settings |
+| `SET <key> <value>` | Change one setting and save it (1 s later, with the arc off). Keys: `setV` (set voltage, V), `vCorr` (voltage correction), `cutSpd` (cut speed, mm/min or IPM), `spdThr` (speed threshold, 0–1), `kp`, `ki`, `kd`. The ranges are the upstream ones. `vCorr` is only accepted with the arc off. |
+
+The keys are the pendant's NVS keys (FluidDial `src/THC.cpp`).
+
+## Status LED
+
+The board's RGB LED: blue = idle, yellow = arc on, green = THC driving Z, orange = anti-dive or spike hold, red = fault (watchdog not armed or ADC out of range).
+
+## Port status
+
+Done (builds; not yet run on a board):
+
+- Pin map in `src/Config.h` (above). The LCD and encoder modules are left out of the S3 build (`build_src_filter`); the S3 entry point is `src/main_esp32.cpp`, the Uno one stays `src/main.cpp`.
+- ADC: 12 bits on ADC1 at 11 dB, the voltage from the calibrated `analogReadMilliVolts()`. A full-scale raw reading is rejected, as on the Uno.
+- Watchdog: the ESP-IDF task watchdog on the loop task, 6 s, reset on timeout. No 3 s boot window (the S3 is flashed through its ROM loader).
+- Settings: one CRC-checked record in NVS (namespace `smartthc`) through Preferences, written with the same 1 s deferral and only with the arc off.
+- Step-pulse interrupts in IRAM. `SpeedMonitor` uses its `micros()` path (the S3 has no `DWT->CYCCNT`).
+- `src/ThcSettings.*`: shared validate / apply / save for the seven settings, used by `SET` now and by the pendant link next.
+- The Uno build is kept: every change is behind `ARDUINO_ARCH_ESP32` and the host test suites list the new file.
+
+To do:
+
+- ESP-NOW: send status reports to the pendant and accept settings from it (the message format is still to be defined). The pendant side is the THC screens in [FluidDial](https://github.com/Andy-Daws/FluidDial) (`src/THC.h`). The pendant stores cut speed in mm/min; imperial THC builds convert.
+- Bench test on the board: ADC scaling against a known voltage, loop and PID timing (`DEBUG` prints loop stats every 10 s), Z polarity and the anti-dive lift, as in the upstream bench procedure.
+- Z stepping: AccelStepper `runSpeed()` polling up to 5000 steps/s. If the loop timing on the S3 is not good enough, move to FastAccelStepper (hardware timers) and re-tune.
+- Re-tune the PID on the S3's ADC.
 - `soft_dfu.py` is Uno R4 only; the S3 is flashed over USB with PlatformIO.

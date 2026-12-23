@@ -8,11 +8,17 @@
 
 #include <stddef.h>
 
+#if defined(ARDUINO_ARCH_ESP32)
+#include <Preferences.h>
+#endif
+
 namespace {
 
+#if !defined(ARDUINO_ARCH_ESP32)
 // The Uno R4 EEPROM emulation erases and rewrites a whole data-flash block.
 // Keep both copies in separate physical blocks and leave the legacy block intact.
 constexpr int SLOT_ADDRESSES[] = {FLASH_BLOCK_SIZE, 2 * FLASH_BLOCK_SIZE};
+#endif
 constexpr uint32_t RECORD_MAGIC = 0x54484301u;
 #if USE_IMPERIAL
 constexpr float MILLIMETRES_PER_SPEED_UNIT = MM_PER_INCH;
@@ -34,9 +40,11 @@ struct SettingsRecord {
     uint32_t crc;
 };
 
+#if !defined(ARDUINO_ARCH_ESP32)
 static_assert(sizeof(SettingsRecord) <= FLASH_BLOCK_SIZE, "Settings record crosses an erase block");
 static_assert(SLOT_ADDRESSES[1] + sizeof(SettingsRecord) <= FLASH_TOTAL_SIZE, "EEPROM is too small");
 static_assert(EEPROM_INITIALIZED_FLAG < SLOT_ADDRESSES[0], "Settings overlap the legacy EEPROM layout");
+#endif
 
 uint32_t recordCrc(const SettingsRecord& record) {
     const auto* bytes = reinterpret_cast<const uint8_t*>(&record);
@@ -51,10 +59,35 @@ uint32_t recordCrc(const SettingsRecord& record) {
     return ~crc;
 }
 
+#if defined(ARDUINO_ARCH_ESP32)
+// ESP32: one record in NVS. NVS writes are atomic and wear-levelled, so the
+// two alternating slots of the Uno build are not needed. Slot 0 is the only
+// slot; slot 1 always reads as empty.
+constexpr char NVS_NAMESPACE[] = "smartthc";
+constexpr char NVS_KEY[] = "settings";
+Preferences prefs;
+bool prefsOpen = false;
+
+bool readSlot(int slot, SettingsRecord& record) {
+    record = SettingsRecord{};
+    if (slot != 0 || !prefsOpen) return false;
+    if (prefs.getBytes(NVS_KEY, &record, sizeof(record)) != sizeof(record)) return false;
+    return record.magic == RECORD_MAGIC && record.crc == recordCrc(record);
+}
+
+void writeSlot(int, const SettingsRecord& record) {
+    if (prefsOpen) prefs.putBytes(NVS_KEY, &record, sizeof(record));
+}
+#else
 bool readSlot(int slot, SettingsRecord& record) {
     EEPROM.get(SLOT_ADDRESSES[slot], record);
     return record.magic == RECORD_MAGIC && record.crc == recordCrc(record);
 }
+
+void writeSlot(int slot, const SettingsRecord& record) {
+    EEPROM.put(SLOT_ADDRESSES[slot], record);
+}
+#endif
 
 float toMillimetres(float speed) {
     return speed * MILLIMETRES_PER_SPEED_UNIT;
@@ -88,6 +121,9 @@ EEPROMManager::EEPROMManager()
 }
 
 void EEPROMManager::begin() {
+#if defined(ARDUINO_ARCH_ESP32)
+    prefsOpen = prefs.begin(NVS_NAMESPACE, false);
+#endif
     SettingsRecord first{};
     SettingsRecord second{};
     const bool firstValid = readSlot(0, first);
@@ -116,6 +152,8 @@ void EEPROMManager::begin() {
         return;
     }
 
+#if !defined(ARDUINO_ARCH_ESP32)
+    // Settings saved by v2.5.x and earlier (Uno only).
     if (EEPROM.read(EEPROM_INITIALIZED_FLAG) == EEPROM_INIT_FLAG_VALUE) {
         EEPROM.get(EEPROM_SETPOINT_ADDR, pending.setpoint);
         EEPROM.get(EEPROM_CORRECTION_FACTOR_ADDR, pending.correctionFactor);
@@ -133,6 +171,7 @@ void EEPROMManager::begin() {
         }
         pending = validated(pending);
     }
+#endif
     dirty = true;
 }
 
@@ -203,13 +242,17 @@ void EEPROMManager::update() {
     }
     lastWriteAttempt = now;
 
+#if defined(ARDUINO_ARCH_ESP32)
+    const int nextSlot = 0;
+#else
     const int nextSlot = currentSlot == 0 ? 1 : 0;
+#endif
     SettingsRecord record{
         RECORD_MAGIC, generation + 1u, pending.setpoint, pending.correctionFactor,
         pendingCutSpeedMm, pending.thresholdRatio, pending.kp, pending.ki, pending.kd, 0, 0
     };
     record.crc = recordCrc(record);
-    EEPROM.put(SLOT_ADDRESSES[nextSlot], record);
+    writeSlot(nextSlot, record);
 
     SettingsRecord written{};
     if (readSlot(nextSlot, written) && written.generation == record.generation &&

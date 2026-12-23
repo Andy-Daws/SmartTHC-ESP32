@@ -1,7 +1,7 @@
 {
   "sources": [
     "test/host/serial/test.cpp",
-    "src/SerialCommand.cpp",
+    "src/SerialCommand.cpp", "src/ThcSettings.cpp",
     "src/EEPROMManager.cpp",
     "src/SpeedMonitor.cpp",
     "src/THCController.cpp"

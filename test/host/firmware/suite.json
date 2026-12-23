@@ -1,7 +1,7 @@
 {
   "sources": [
     "test/host/firmware/test.cpp", "src/main.cpp", "src/DisplayManager.cpp",
-    "src/LcdI2cBus.cpp", "src/SerialCommand.cpp", "src/EEPROMManager.cpp",
+    "src/LcdI2cBus.cpp", "src/SerialCommand.cpp", "src/ThcSettings.cpp", "src/EEPROMManager.cpp",
     "src/EncoderManager.cpp", "src/SpeedMonitor.cpp", "src/THCController.cpp",
     "@AccelStepper/src/AccelStepper.cpp"
   ],

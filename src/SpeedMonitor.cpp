@@ -171,7 +171,7 @@ bool SpeedMonitor::isCutMotionReady(uint32_t currentTime) {
 }
 
 // Interrupt handlers
-void SpeedMonitor::onStepX() {
+void THC_ISR_ATTR SpeedMonitor::onStepX() {
     const uint32_t now = stepTicks();
     if (now - lastStepXTicks > DEBOUNCE_TICKS) {
         stepCountX++;
@@ -179,7 +179,7 @@ void SpeedMonitor::onStepX() {
     lastStepXTicks = now;
 }
 
-void SpeedMonitor::onStepY() {
+void THC_ISR_ATTR SpeedMonitor::onStepY() {
     const uint32_t now = stepTicks();
     if (now - lastStepYTicks > DEBOUNCE_TICKS) {
         stepCountY++;

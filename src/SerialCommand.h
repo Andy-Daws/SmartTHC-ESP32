@@ -92,6 +92,9 @@ private:
     void processCommand(char* command, EEPROMManager* eeprom, THCController* thc,
                         SpeedMonitor* speed, DisplayManager* display, float& tempCorrectionFactor);
     void printStatus(THCController* thc, SpeedMonitor* speed, DisplayManager* display);
+    void setParameter(char* args, EEPROMManager* eeprom, THCController* thc,
+                      SpeedMonitor* speed, float& tempCorrectionFactor);
+    void printParameters(THCController* thc, SpeedMonitor* speed);
     void detectEvents(unsigned long currentTime, THCController* thc, SpeedMonitor* speed);
     void printStatusLine(unsigned long currentTime, THCController* thc, SpeedMonitor* speed);
     const char* currentStateLabel(THCController* thc, SpeedMonitor* speed);

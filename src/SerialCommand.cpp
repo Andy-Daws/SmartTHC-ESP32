@@ -13,12 +13,17 @@
  */
 
 #include "SerialCommand.h"
+#include "Config.h"
+#if THC_HAS_LCD
 #include "DisplayManager.h"
+#endif
 #include "EEPROMManager.h"
+#include "ThcSettings.h"
 #include "THCController.h"
 #include "SpeedMonitor.h"
 
 #include <ctype.h>
+#include <stdlib.h>
 #include <string.h>
 
 SerialCommand::SerialCommand()
@@ -178,12 +183,25 @@ void SerialCommand::processCommand(char* command, EEPROMManager* eeprom,
             lastLogTime = 0;
         }
     }
+#if THC_HAS_LCD
     else if (strcmp(command, "LCD_RESET") == 0) {
         display->requestResync();
         output.println("LCD resync requested");
     }
+#endif
+    else if (strncmp(command, "SET ", 4) == 0) {
+        setParameter(command + 4, eeprom, thc, speed, tempCorrectionFactor);
+    }
+    else if (strcmp(command, "PARAMS") == 0) {
+        printParameters(thc, speed);
+    }
     else if (strcmp(command, "HELP") == 0) {
+#if THC_HAS_LCD
         output.println("Commands: RESET_EEPROM, STATUS, DEBUG, LCD_RESET, HELP");
+#else
+        output.println("Commands: RESET_EEPROM, STATUS, DEBUG, HELP");
+#endif
+        output.println("          PARAMS, SET <key> <value> (keys: setV vCorr cutSpd spdThr kp ki kd)");
         output.println("Log format: 'st=' = periodic snapshot, 'EV:' = state transition");
     }
     else {
@@ -422,15 +440,69 @@ void SerialCommand::printStatus(THCController* thc, SpeedMonitor* speed, Display
     output.print("watchdog_ready="); output.println(thc->isWatchdogReady() ? "yes" : "no");
     output.print("z_owned="); output.println(thc->isZOwnershipReady() ? "yes" : "no");
     output.print("slow_filter_ready="); output.println(thc->isSlowFilterConverged() ? "yes" : "no");
+#if THC_HAS_LCD
     const LcdDiagnostics lcd = display->getDiagnostics();
     output.print("lcd_ready="); output.println(lcd.ready ? "yes" : "no");
     output.print("lcd_nacks="); output.println(lcd.nacks);
     output.print("lcd_timeouts="); output.println(lcd.timeouts);
     output.print("lcd_resyncs="); output.println(lcd.resyncs);
     output.print("lcd_periodic_refreshes="); output.println(lcd.periodicRefreshes);
+#else
+    (void)display;
+#endif
     output.print("serial_dropped_lines="); output.println(output.droppedLines());
     if (!thc->isZOwnershipReady()) {
         output.print("thc_inactive_reason="); output.println(currentStateLabel(thc, speed));
+    }
+    output.discardIfIncomplete(start);
+}
+
+void SerialCommand::setParameter(char* args, EEPROMManager* eeprom, THCController* thc,
+                                 SpeedMonitor* speed, float& tempCorrectionFactor) {
+    // args is "<KEY> <VALUE>", already upper-cased and trimmed.
+    while (isspace(static_cast<unsigned char>(*args))) ++args;
+    char* key = args;
+    while (*args && !isspace(static_cast<unsigned char>(*args))) ++args;
+    if (*args) *args++ = '\0';
+    while (isspace(static_cast<unsigned char>(*args))) ++args;
+
+    ThcParam param;
+    if (!thcParamFromKey(key, param)) {
+        output.print("SET: unknown key ");
+        output.print(key);
+        output.println(" - keys: setV vCorr cutSpd spdThr kp ki kd");
+        return;
+    }
+    char* end = nullptr;
+    const float value = strtof(args, &end);
+    if (!*args || end == args || *end) {
+        output.println("SET: expected SET <key> <number>");
+        return;
+    }
+
+    const ParamResult result = applyThcParam(param, value, *eeprom, *thc, *speed);
+    if (result == ParamResult::Ok && param == ThcParam::VoltCorrection) {
+        tempCorrectionFactor = value;
+    }
+    output.print("SET ");
+    output.print(thcParamKey(param));
+    output.print(": ");
+    output.print(paramResultText(result));
+    if (result == ParamResult::Ok) {
+        output.print(" = ");
+        output.print(readThcParam(param, *thc, *speed), 3);
+        output.print(" (save pending)");
+    }
+    output.println();
+}
+
+void SerialCommand::printParameters(THCController* thc, SpeedMonitor* speed) {
+    const auto start = output.checkpoint();
+    for (uint8_t i = 0; i < THC_PARAM_COUNT; ++i) {
+        const ThcParam param = static_cast<ThcParam>(i);
+        output.print(thcParamKey(param));
+        output.print('=');
+        output.println(readThcParam(param, *thc, *speed), 3);
     }
     output.discardIfIncomplete(start);
 }

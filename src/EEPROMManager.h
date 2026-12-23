@@ -8,7 +8,9 @@
 #define EEPROM_MANAGER_H
 
 #include <Arduino.h>
+#if !defined(ARDUINO_ARCH_ESP32)
 #include <EEPROM.h>
+#endif
 #include "Config.h"
 
 // Parameter structure

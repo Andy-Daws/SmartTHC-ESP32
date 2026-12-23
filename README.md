@@ -1,6 +1,6 @@
 # Smart THC
 
-> **This fork: SmartTHC-ESP32** (branch `Version_1`). A port of SmartTHC to an **ESP32-S3-DevKitC-1U** with an external antenna on its u.FL socket, for a FluidNC plasma table. It has no display or encoder: its settings are edited on the [FluidDial](https://github.com/Andy-Daws/FluidDial) pendant over ESP-NOW, and it keeps working on its saved settings without the pendant. It goes in a 3D-printed plastic box on the outside of the controller enclosure. The port has not started yet; see [ESP32-S3-Hardware.md](ESP32-S3-Hardware.md) for the board, antenna, pin map and the changes it needs. The rest of this README describes the upstream Uno R4 Minima version.
+> **This fork: SmartTHC-ESP32** (branch `Version_1`). A port of SmartTHC to an **ESP32-S3-DevKitC-1U** with an external antenna on its u.FL socket, for a FluidNC plasma table. It has no display or encoder: its settings are edited on the [FluidDial](https://github.com/Andy-Daws/FluidDial) pendant over ESP-NOW, and it keeps working on its saved settings without the pendant. It goes in a 3D-printed plastic box on the outside of the controller enclosure. The port is under way: `pio run -e esp32s3` builds it, and it runs standalone with a serial `SET` command for settings; the pendant link is next. See [ESP32-S3-Hardware.md](ESP32-S3-Hardware.md) for the board, antenna, pin map, build and port status. The rest of this README describes the upstream Uno R4 Minima version.
 
 Website: [https://smartthc.net/](https://smartthc.net/)
 

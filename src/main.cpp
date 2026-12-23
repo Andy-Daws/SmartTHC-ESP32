@@ -6,6 +6,10 @@
  */
 
 #include <Arduino.h>
+
+// Uno R4 Minima build. The ESP32-S3 build uses main_esp32.cpp.
+#if !defined(ARDUINO_ARCH_ESP32)
+
 #include <WDT.h>
 #include "Config.h"
 #include "EncoderManager.h"
@@ -295,3 +299,5 @@ void notifyAntiDiveIfNeeded() {
         thc.clearAntiDiveJustActivated();
     }
 }
+
+#endif // !ARDUINO_ARCH_ESP32

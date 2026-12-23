@@ -124,6 +124,9 @@ void THCController::begin() {
 
     // ADC resolution
     analogReadResolution(VOLTAGE_ADC_BITS);
+#if defined(ARDUINO_ARCH_ESP32)
+    analogSetPinAttenuation(PLASMA_VOLTAGE, ADC_11db);
+#endif
 
     // Start ADC warm-up
     adcStartTime = millis();
@@ -218,8 +221,13 @@ void THCController::readAndFilterVoltage() {
         }
         return;
     }
+#if defined(ARDUINO_ARCH_ESP32)
+    // Calibrated pin voltage. This is a second conversion, about 20 us more.
+    const float raw = (analogReadMilliVolts(PLASMA_VOLTAGE) / 1000.0f) * DEFAULT_VOLTAGEDIVIDER;
+#else
     const float raw = (reading / static_cast<float>(VOLTAGE_ADC_MAX)) *
-                      5.0f * DEFAULT_VOLTAGEDIVIDER;
+                      VOLTAGE_ADC_REF_V * DEFAULT_VOLTAGEDIVIDER;
+#endif
 
     // === FAST filter trimmed rolling average + EMA (PID input) ===
     // Maintain a rolling window of raw ADC values. Once full, reject the

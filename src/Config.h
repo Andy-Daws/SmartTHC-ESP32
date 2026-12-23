@@ -11,24 +11,50 @@
 
 constexpr char FIRMWARE_VERSION[] = "2.8.0";
 
+#if defined(ARDUINO_ARCH_ESP32)
+// ============================================================================
+// PINS - ESP32-S3-DevKitC-1U (see ESP32-S3-Hardware.md)
+// ============================================================================
+
+#define THC_HAS_LCD     0   // No LCD or encoder: settings come from the pendant
+
+// Plasma & THC I/O
+#define PLASMA_PIN      8   // Input: plasma arc OK signal (J1-12)
+#define ENABLE_PIN      17  // Input: THC enable (pull-up) (J1-10)
+#define THC_OFF_PIN     18  // Input: THC off signal (J1-11)
+#define PLASMA_VOLTAGE  1   // ADC1_CH0: plasma voltage (J3-4)
+
+// Z motor control
+#define DIR_PIN         10  // Direction (J1-16)
+#define STEP_PIN        9   // Step (J1-15)
+#define SWITCH1         11  // Output switch 1 (J1-17), 10k pull-up to 3V3
+#define SWITCH2         12  // Output switch 2 (J1-18), 10k pull-up to 3V3
+
+// X/Y speed interrupts
+#define STEP_X_PIN      15  // X interrupt (J1-8)
+#define STEP_Y_PIN      16  // Y interrupt (J1-9)
+
+// On-board RGB status LED (-1 = none)
+#ifndef STATUS_LED_PIN
+#define STATUS_LED_PIN  38
+#endif
+
+// Interrupt handlers must run from IRAM on the ESP32.
+#define THC_ISR_ATTR    IRAM_ATTR
+
+#else
 // ============================================================================
 // PINS - Arduino Uno R4 Minima
 // ============================================================================
+
+#define THC_HAS_LCD     1
+#define THC_ISR_ATTR
 
 // Plasma & THC I/O
 #define PLASMA_PIN      12  // Input: plasma arc OK signal
 #define ENABLE_PIN      10  // Input: THC enable (pull-up)
 #define THC_OFF_PIN     11  // Input: THC off signal
 #define PLASMA_VOLTAGE  A0  // ADC: plasma voltage
-
-// ARC_OK handling: 1 = read PLASMA_PIN, 0 = derive arc OK from plasma voltage
-#ifndef ARC_OK_PIN
-#define ARC_OK_PIN 1
-#endif
-
-#ifndef ARC_OK_FALLBACK_VOLTAGE
-#define ARC_OK_FALLBACK_VOLTAGE 50.0f
-#endif
 
 // Z motor control
 #define DIR_PIN         8   // Direction
@@ -44,6 +70,17 @@ constexpr char FIRMWARE_VERSION[] = "2.8.0";
 // X/Y speed interrupts
 #define STEP_X_PIN      2   // X interrupt
 #define STEP_Y_PIN      3   // Y interrupt
+
+#endif
+
+// ARC_OK handling: 1 = read PLASMA_PIN, 0 = derive arc OK from plasma voltage
+#ifndef ARC_OK_PIN
+#define ARC_OK_PIN 1
+#endif
+
+#ifndef ARC_OK_FALLBACK_VOLTAGE
+#define ARC_OK_FALLBACK_VOLTAGE 50.0f
+#endif
 
 // ============================================================================
 // MECHANICAL PARAMETERS
@@ -225,8 +262,17 @@ const unsigned long ANTI_DIVE_BLINK_INTERVAL = 250;     // ms - blink interval
 // ============================================================================
 
 const float ARC_THRESHOLD = 10.0f;                  // V - arc detection
+#if defined(ARDUINO_ARCH_ESP32)
+// ESP32-S3: 12-bit ADC1 at 11 dB attenuation. The voltage comes from the
+// factory-calibrated analogReadMilliVolts(); a raw reading at full scale
+// means the pin is at or above the top of the range and is rejected.
+const int VOLTAGE_ADC_BITS = 12;
+#else
 const int VOLTAGE_ADC_BITS = 14;
+const float VOLTAGE_ADC_REF_V = 5.0f;               // Uno R4 ADC reference
+#endif
 const int VOLTAGE_ADC_MAX = (1 << VOLTAGE_ADC_BITS) - 1;
+const unsigned long WDT_TIMEOUT_MS = 5500;          // Watchdog timeout
 const float SPEED_CORRECTION = 1.0f;
 const unsigned long MIN_STEPS = 20;
 
