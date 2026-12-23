@@ -64,7 +64,10 @@ def main():
     msvc = Path(compiler).stem.lower() in ("cl", "clang-cl")
     for manifest in manifests:
         spec = json.loads(manifest.read_text(encoding="utf-8-sig"))
-        with tempfile.TemporaryDirectory(prefix="smartthc-test-") as directory:
+        # Windows may still hold test.exe (e.g. an antivirus scan) when the
+        # directory is removed; a leftover temp folder is harmless.
+        with tempfile.TemporaryDirectory(prefix="smartthc-test-",
+                                         ignore_cleanup_errors=True) as directory:
             binary = Path(directory) / ("test.exe" if os.name == "nt" else "test")
             print(f"Running {manifest.parent.name}", flush=True)
             flags = ["/nologo", "/std:c++17", "/EHsc"] if msvc else ["-std=c++17"]
