@@ -1,6 +1,6 @@
 # SmartTHC on an ESP32-S3 DevKit
 
-This fork (branch `Version_1`) ports SmartTHC from the Arduino Uno R4 Minima to an **ESP32-S3 development board with a u.FL antenna socket**. It is for a FluidNC plasma table with the FluidDial pendant. The port is under way: the S3 build compiles and runs standalone (see [Port status](#port-status)). The pendant link is not written yet.
+This fork (branch `Version_1`) ports SmartTHC from the Arduino Uno R4 Minima to an **ESP32-S3 development board with a u.FL antenna socket**. It is for a FluidNC plasma table with the FluidDial pendant. The port is under way: the S3 build compiles, runs standalone and has the ESP-NOW link to the pendant (see [Port status](#port-status)). None of it has run on a board yet.
 
 ## The build
 
@@ -73,34 +73,50 @@ Set `DEFAULT_VOLTAGEDIVIDER` in `platformio.ini` (`[esp32s3_common]`) to your to
 
 ## Serial commands
 
-The upstream commands (`STATUS`, `DEBUG`, `RESET_EEPROM`, `HELP`) work as before; `LCD_RESET` is Uno only. This fork adds two, so settings can be changed without the pendant:
+The upstream commands (`STATUS`, `DEBUG`, `RESET_EEPROM`, `HELP`) work as before; `LCD_RESET` is Uno only. This fork adds these:
 
 | Command | Description |
 |---|---|
 | `PARAMS` | List the seven settings |
+| `PAIR` | Open the pendant pairing window for 2 minutes (as the BOOT button) |
+| `LINK` | Show the link: this board's MAC, the paired pendant, the channel, whether the pendant is heard, the pairing window |
 | `SET <key> <value>` | Change one setting and save it (1 s later, with the arc off). Keys: `setV` (set voltage, V), `vCorr` (voltage correction), `cutSpd` (cut speed, mm/min or IPM), `spdThr` (speed threshold, 0–1), `kp`, `ki`, `kd`. The ranges are the upstream ones. `vCorr` is only accepted with the arc off. |
 
 The keys are the pendant's NVS keys (FluidDial `src/THC.cpp`).
 
 ## Status LED
 
-The board's RGB LED: blue = idle, yellow = arc on, green = THC driving Z, orange = anti-dive or spike hold, red = fault (watchdog not armed or ADC out of range).
+The board's RGB LED: blue = idle with the pendant heard, white = idle with no pendant, cyan = pairing window open, yellow = arc on, green = THC driving Z, orange = anti-dive or spike hold, red = fault (watchdog not armed or ADC out of range).
+
+## Pendant link
+
+The THC is an ESP-NOW peer of the FluidDial pendant (in the pendant's ESP-NOW mode), on the channel the pendant shares with FluidNC. FluidNC is not involved. The protocol is in [src/ThcLinkProtocol.h](src/ThcLinkProtocol.h); FluidDial has an identical copy.
+
+- **Pairing:** on the pendant, THC Setup > **Pair THC**. The THC accepts pairing for 2 minutes after power-on, or after its **BOOT** button (GPIO0) is held for 3 s, or after the serial `PAIR` command, and only with the arc off. Both sides make a P-256 key pair, swap the public keys in broadcast packets, derive a 16-byte key and use it as an encrypted ESP-NOW peer. The THC saves the pairing (NVS namespace `thclink`) when the pendant's first encrypted packet arrives. A new pairing replaces the old one. A button wired from GPIO0 to GND through the box wall works the same as BOOT.
+- **Channel:** the THC follows the pendant. With no pendant packet for 3 s and the arc off, it tries the next channel every 0.7 s, and saves the channel it finds.
+- **Running:** the pendant says HELLO every 0.3 s. While it hears the pendant, the THC sends a STATUS every 0.1 s: its state (in the pendant's terms), arc and set voltage, Z correction, X/Y speed and threshold, and the seven settings in use.
+- **Settings:** the THC's saved settings are the reference; the pendant shows them. A change made on the pendant arrives as a SET, which goes through the same checks as the serial `SET` (`src/ThcSettings.*`). Each SET carries an HMAC tag made with the pairing key, plus the THC's current nonce, which changes after every accepted SET, so a recorded SET can't be replayed.
+- **During a cut** the link only sends STATUS and handles SET. Channel hopping, pairing (the key exchange takes up to about 0.3 s) and NVS writes wait for the arc to be off.
+- **Without the pendant** the THC runs on its saved settings.
+- **Known limit:** the key exchange is not authenticated, so a device that answers inside the 2-minute window could pair instead of the pendant. Pair with no unknown ESP32 nearby.
+- `src/ESPNowCrypto.*` is copied unchanged from FluidDial (by Figamore, GPL v3) for the key exchange.
 
 ## Port status
 
-Done (builds; not yet run on a board):
+Done (builds; none of it has run on a board yet):
 
 - Pin map in `src/Config.h` (above). The LCD and encoder modules are left out of the S3 build (`build_src_filter`); the S3 entry point is `src/main_esp32.cpp`, the Uno one stays `src/main.cpp`.
 - ADC: 12 bits on ADC1 at 11 dB, the voltage from the calibrated `analogReadMilliVolts()`. A full-scale raw reading is rejected, as on the Uno.
 - Watchdog: the ESP-IDF task watchdog on the loop task, 6 s, reset on timeout. No 3 s boot window (the S3 is flashed through its ROM loader).
 - Settings: one CRC-checked record in NVS (namespace `smartthc`) through Preferences, written with the same 1 s deferral and only with the arc off.
 - Step-pulse interrupts in IRAM. `SpeedMonitor` uses its `micros()` path (the S3 has no `DWT->CYCCNT`).
-- `src/ThcSettings.*`: shared validate / apply / save for the seven settings, used by `SET` now and by the pendant link next.
+- `src/ThcSettings.*`: shared validate / apply / save for the seven settings, used by the serial `SET` and the pendant link.
+- ESP-NOW link to the pendant (`src/ThcLink.*`, see [Pendant link](#pendant-link)): pairing, STATUS and SET. The pendant side is in FluidDial (`src/ThcLink.*`, THC Setup > Pair THC).
 - The Uno build is kept: every change is behind `ARDUINO_ARCH_ESP32` and the host test suites list the new file.
 
 To do:
 
-- ESP-NOW: send status reports to the pendant and accept settings from it (the message format is still to be defined). The pendant side is the THC screens in [FluidDial](https://github.com/Andy-Daws/FluidDial) (`src/THC.h`). The pendant stores cut speed in mm/min; imperial THC builds convert.
+- Test the link on the boards: pairing (power-on window and BOOT button), the channel follow when FluidNC changes channel, settings both ways, and loop timing with the radio sending during a cut (`DEBUG` loop stats).
 - Bench test on the board: ADC scaling against a known voltage, loop and PID timing (`DEBUG` prints loop stats every 10 s), Z polarity and the anti-dive lift, as in the upstream bench procedure.
 - Z stepping: AccelStepper `runSpeed()` polling up to 5000 steps/s. If the loop timing on the S3 is not good enough, move to FastAccelStepper (hardware timers) and re-tune.
 - Re-tune the PID on the S3's ADC.

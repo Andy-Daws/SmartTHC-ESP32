@@ -55,6 +55,9 @@ public:
     void scheduleSaveKi(double value);
     void scheduleSaveKd(double value);
 
+    // A changed setting not written yet
+    bool isSavePending() const { return dirty; }
+
     // Process deferred saves (call in loop)
     void update();
 

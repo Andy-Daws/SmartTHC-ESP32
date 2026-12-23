@@ -2,9 +2,9 @@
  * SmartTHC - Main (ESP32-S3)
  *
  * ESP32-S3-DevKitC-1U build: no LCD or encoder. Settings come from the
- * FluidDial pendant over ESP-NOW (to be added) or from the serial SET
- * command, and are kept in NVS. The control loop runs in the Arduino loop
- * task on core 1; the radio runs on core 0.
+ * FluidDial pendant over ESP-NOW (ThcLink) or from the serial SET command,
+ * and are kept in NVS. The control loop and the link's packet handling run
+ * in the Arduino loop task on core 1; the Wi-Fi task runs on core 0.
  *
  * The Uno R4 Minima build uses main.cpp.
  */
@@ -19,6 +19,7 @@
 #include "EEPROMManager.h"
 #include "THCController.h"
 #include "SerialCommand.h"
+#include "ThcLink.h"
 
 // ============================================================================
 // MODULE INSTANCES
@@ -28,6 +29,7 @@ SpeedMonitor speedMonitor;
 EEPROMManager eeprom;
 THCController thc;
 SerialCommand serialCmd;
+ThcLink pendantLink;
 
 // ============================================================================
 // GLOBAL VARIABLES
@@ -55,6 +57,24 @@ uint32_t ledColour = 0xFFFFFFFFu;
 // HELPERS
 // ============================================================================
 
+static void linkLog(const char* message) {
+    serialCmd.logMessage(message);
+}
+
+// Serial commands for the pendant link
+static bool linkCommand(const char* command, Print& out) {
+    if (strcmp(command, "PAIR") == 0) {
+        pendantLink.openPairing(millis());
+        out.println("Pairing window open (2 min): pick Pair THC on the pendant");
+        return true;
+    }
+    if (strcmp(command, "LINK") == 0) {
+        pendantLink.printInfo(out, millis());
+        return true;
+    }
+    return false;
+}
+
 static bool armWatchdog() {
     // The ESP-IDF task watchdog, armed for this (loop) task. A hang resets
     // the board; the relays' pull-ups hand Z back to FluidNC during reset.
@@ -77,7 +97,8 @@ static void updateStatusLed(unsigned long currentTime) {
     lastLedTime = currentTime;
 
     // Dim colours: red = fault, orange = anti-dive / spike hold,
-    // green = THC driving Z, yellow = arc on, blue = idle.
+    // green = THC driving Z, yellow = arc on, cyan = pairing window open,
+    // blue = idle with the pendant linked, white = idle, no pendant.
     uint32_t colour;
     if (!thc.isWatchdogReady() || !thc.isAdcVoltageValid()) {
         colour = 0x200000;
@@ -87,8 +108,12 @@ static void updateStatusLed(unsigned long currentTime) {
         colour = 0x002000;
     } else if (thc.isPlasmaActive()) {
         colour = 0x141400;
+    } else if (pendantLink.isPairingOpen()) {
+        colour = 0x001414;
+    } else if (pendantLink.isPendantPresent(currentTime)) {
+        colour = 0x000018;
     } else {
-        colour = 0x000010;
+        colour = 0x080808;
     }
     if (colour != ledColour) {
         ledColour = colour;
@@ -127,6 +152,11 @@ void setup() {
     speedMonitor.begin();
     thc.begin();
     thc.setSpeedMonitor(&speedMonitor);
+
+    // Pendant link (the THC runs on its saved settings without it)
+    pendantLink.setLogger(linkLog);
+    pendantLink.begin();
+    serialCmd.setExtraCommandHandler(linkCommand, "          PAIR (open the pendant pairing window), LINK");
 
     // No boot delay is needed: the S3 is flashed through its ROM loader.
     const bool watchdogReady = armWatchdog();
@@ -172,16 +202,19 @@ void loop() {
     serialCmd.update(&eeprom, &thc, &speedMonitor, nullptr, tempCorrectionFactor);
     serialCmd.logStatus(currentTime, &thc, &speedMonitor);
 
-    // 5. Deferred settings saves, only with the arc off (an NVS write
+    // 5. Pendant link: status out, settings in
+    pendantLink.poll(currentTime, eeprom, thc, speedMonitor, tempCorrectionFactor);
+
+    // 6. Deferred settings saves, only with the arc off (an NVS write
     //    briefly stalls the flash cache)
     if (thc.isIdleForSettings()) {
         eeprom.update();
     }
 
-    // 6. Status LED
+    // 7. Status LED
     updateStatusLed(currentTime);
 
-    // 7. Execution stats
+    // 8. Execution stats
     if (currentTime - statsWindowStart >= LOOP_LOG_INTERVAL) {
         unsigned long avgLoopTime = loopExecutionTimeSum / loopCount;
         serialCmd.logLoopStats(currentTime, avgLoopTime, maxLoopUs, maxPidGapUs);

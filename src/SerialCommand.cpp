@@ -202,7 +202,11 @@ void SerialCommand::processCommand(char* command, EEPROMManager* eeprom,
         output.println("Commands: RESET_EEPROM, STATUS, DEBUG, HELP");
 #endif
         output.println("          PARAMS, SET <key> <value> (keys: setV vCorr cutSpd spdThr kp ki kd)");
+        if (extraHelp) output.println(extraHelp);
         output.println("Log format: 'st=' = periodic snapshot, 'EV:' = state transition");
+    }
+    else if (extraHandler && extraHandler(command, output)) {
+        // handled
     }
     else {
         output.print("unknown command: ");
@@ -211,6 +215,8 @@ void SerialCommand::processCommand(char* command, EEPROMManager* eeprom,
     }
 }
 
+// The ESP32 pendant link reports the same chain as a ThcState
+// (linkState() in ThcLink.cpp): keep the two in step.
 const char* SerialCommand::currentStateLabel(THCController* thc, SpeedMonitor* speed) {
     if (!thc->isWatchdogReady())      return "WDT_FAULT";
     if (!thc->isAdcVoltageValid())    return "ADC_INVALID";

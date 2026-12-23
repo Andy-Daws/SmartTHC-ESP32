@@ -32,6 +32,14 @@ public:
                       unsigned long maxLoopTime, unsigned long maxPidGap);
     void logMessage(const char* message);
 
+    // Extra commands (ESP32: PAIR, LINK). Called with the upper-cased
+    // command before "unknown command"; returns true if it handled it.
+    using ExtraCommandHandler = bool (*)(const char* command, Print& out);
+    void setExtraCommandHandler(ExtraCommandHandler handler, const char* helpLine) {
+        extraHandler = handler;
+        extraHelp = helpLine;
+    }
+
 private:
     class Output : public Print {
     public:
@@ -65,6 +73,9 @@ private:
     char commandBuffer[COMMAND_SIZE]{};
     size_t commandLength = 0;
     bool commandTooLong = false;
+
+    ExtraCommandHandler extraHandler = nullptr;
+    const char* extraHelp = nullptr;
 
     bool debugEnabled;
     unsigned long lastLogTime;
